@@ -6,6 +6,7 @@
         "dev": "node ./node_modules/vite/bin/vite.js"
     },
     "dependencies": {
+        "@laravel/passkeys": "^0.2.0",
         "@tailwindcss/vite": "^4.3.5",
         "autoprefixer": "^10.7.1",
         "axios": "^1.22.0",

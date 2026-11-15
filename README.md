@@ -194,6 +194,21 @@ address is treated as you.** Before enabling it:
 Apply a change with `docker compose up -d`; a plain image pull keeps the old environment. See
 `AutoLoginForTrustedRequests`.
 
+## Passkeys (optional)
+
+Sign in with a passkey (WebAuthn) from the login page, or add one under **Settings > Passkeys**
+(`settings/passkeys`, which asks you to confirm your password first). Passkeys are built on
+`laravel/passkeys` (used on its own, without Fortify), and the passkey routes are disabled in demo mode.
+
+- **`APP_URL` must be the exact URL you browse to.** The relying party ID is its host and the allowed
+  origin is the full URL, so a passkey registered on `https://insights.example.com` only works there.
+- **WebAuthn needs a secure context.** Serve the app over HTTPS (or `localhost`) and, behind a TLS-terminating
+  proxy, set `TRUSTED_PROXIES` so Laravel sees the request as HTTPS.
+- Run `php artisan migrate` to create the `passkeys` table, and `npm run build` after pulling.
+- Auto-login (above) is unchanged: it only skips the login page. Registering or removing a passkey still
+  needs a password confirmation, and a request through Cloudflare still uses the normal login page,
+  where the passkey button appears.
+
 ## Current limitations
 
 - No budgeting tools yet — see [docs/ROADMAP.md](docs/ROADMAP.md).

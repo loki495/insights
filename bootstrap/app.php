@@ -1,12 +1,18 @@
 <?php
 
 use App\Http\Middleware\AutoLoginForTrustedRequests;
+use App\Http\Middleware\DisableRegistrationInDemoMode;
 use App\Http\Middleware\ResolveDemoDatabase;
 use App\Http\Middleware\UseStaticAssetsForRemoteHost;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Laravel\Passkeys\Exceptions\InvalidPasskeyException;
+use Webauthn\Exception\WebauthnException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -48,7 +54,27 @@ return Application::configure(basePath: dirname(__DIR__))
             before: AuthenticatesRequests::class,
             prepend: AutoLoginForTrustedRequests::class,
         );
+
+        // The passkey routes bind {passkey} (DELETE /user/passkeys/{passkey}). Without this the model
+        // binding queries the passkeys table before the demo-mode 404, which fails on the demo database.
+        $middleware->prependToPriorityList(
+            before: SubstituteBindings::class,
+            prepend: DisableRegistrationInDemoMode::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // laravel/passkeys only turns its own InvalidPasskeyException into a 422; a failed WebAuthn
+        // verification (bad challenge, origin, signature, counter, attestation) throws a
+        // WebauthnException that would otherwise surface as a 500. The original exception is still
+        // reported (render callbacks do not stop reporting).
+        $exceptions->render(function (WebauthnException $e, Request $request) {
+            if (! $request->routeIs('passkey.*')) {
+                return null;
+            }
+
+            return app(ExceptionHandler::class)->render(
+                $request,
+                InvalidPasskeyException::make('Unable to verify passkey. Please try again.'),
+            );
+        });
     })->create();

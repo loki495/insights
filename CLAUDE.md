@@ -102,6 +102,28 @@ account list on `/transactions/sync`): missing accounts get `disabled_reason=mis
 and restore automatically if they return. A user-removed account gets `disabled_reason=manual` and
 only a deliberate Plaid Link update may restore it; ordinary pulls must leave it disabled.
 
+## Passkeys
+
+Passkey (WebAuthn) login uses the standalone `laravel/passkeys` package; this app does not use Fortify,
+so the package's own routes (`passkey.login-options`, `passkey.login`, `passkey.store`, `passkey.destroy`,
+...) are used directly. `config/passkeys.php` overrides only the route middleware (adds
+`DisableRegistrationInDemoMode`, so every passkey route 404s in demo mode); the relying party ID and
+allowed origin come from `APP_URL`, so `APP_URL` must be the exact https URL browsed to. The
+`settings.passkeys` Volt page (route `settings/passkeys`, behind `password.confirm`) lists, adds and removes
+the user's own passkeys; the login page shows `x-passkey-verify`; `GET .well-known/passkey-endpoints` serves
+the discovery document. `User` implements `PasskeyUser`.
+
+- `AutoLoginForTrustedRequests` still signs the owner in on a LAN request, so on the LAN the login page is
+  skipped. A request with `CF-Ray`/`CF-Connecting-IP` is never auto-logged-in and sees the login page, which
+  is how to browser-test the password and passkey login on the https host (send `CF-Ray` from Playwright).
+- Proxy trust is unchanged: `TRUSTED_PROXIES` (`.env` has the Docker range `172.18.0.0/16`), never `*`.
+- The `passkeys` migration must be applied (`php artisan migrate`) and `npm run build` run for the JS.
+- Pest cannot do a real WebAuthn ceremony: the tests cover routes, config, middleware, forged-assertion 422,
+  deletion ownership and demo mode; the ceremony is checked with a Chromium CDP virtual authenticator
+  (`WebAuthn.addVirtualAuthenticator`) on the https host.
+- `DisableRegistrationInDemoMode` is also prepended before `SubstituteBindings` in `bootstrap/app.php` so
+  demo mode answers 404 before `{passkey}` model binding queries the demo database.
+
 ## Error visibility
 
 Unexpected exceptions must never be hidden in local/debug mode. Any UI action that catches an

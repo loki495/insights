@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\DisableRegistrationInDemoMode;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
@@ -44,6 +45,16 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('settings/profile', 'settings.profile')->name('settings.profile');
     Volt::route('settings/password', 'settings.password')->name('settings.password');
     Volt::route('settings/appearance', 'settings.appearance')->name('settings.appearance');
+
+    Volt::route('settings/passkeys', 'settings.passkeys')
+        ->middleware(['password.confirm', DisableRegistrationInDemoMode::class])
+        ->name('settings.passkeys');
 });
+
+// Passkey endpoints discovery document (https://passkeys.dev/docs/reference/well-known-url/).
+Route::get('.well-known/passkey-endpoints', fn () => response()->json([
+    'enroll' => route('settings.passkeys'),
+    'manage' => route('settings.passkeys'),
+]))->middleware(DisableRegistrationInDemoMode::class)->name('well-known.passkeys');
 
 require __DIR__.'/auth.php';
