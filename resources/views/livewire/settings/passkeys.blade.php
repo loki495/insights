@@ -49,6 +49,10 @@ new class extends Component
      */
     public function confirmDelete(int $passkeyId): void
     {
+        if (! $this->passwordIsConfirmed()) {
+            return;
+        }
+
         $passkey = auth()->user()->passkeys()->find($passkeyId);
 
         if ($passkey === null) {
@@ -62,7 +66,7 @@ new class extends Component
 
     public function deletePasskey(DeletePasskey $deletePasskey): void
     {
-        if ($this->deletingPasskeyId === null) {
+        if ($this->deletingPasskeyId === null || ! $this->passwordIsConfirmed()) {
             return;
         }
 
@@ -75,6 +79,24 @@ new class extends Component
 
         $this->closeDeleteModal();
         $this->loadPasskeys();
+    }
+
+    /**
+     * Livewire actions run through /livewire/update, where the route's password.confirm middleware does
+     * not apply, so the same timeout check is repeated here and sends the user to confirm again.
+     */
+    private function passwordIsConfirmed(): bool
+    {
+        $confirmedAt = (int) session('auth.password_confirmed_at', 0);
+
+        if (time() - $confirmedAt <= (int) config('auth.password_timeout', 10800)) {
+            return true;
+        }
+
+        session()->put('url.intended', route('settings.passkeys'));
+        $this->redirectRoute('password.confirm', navigate: true);
+
+        return false;
     }
 
     public function closeDeleteModal(): void

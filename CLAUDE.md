@@ -111,7 +111,8 @@ so the package's own routes (`passkey.login-options`, `passkey.login`, `passkey.
 allowed origin come from `APP_URL`, so `APP_URL` must be the exact https URL browsed to. The
 `settings.passkeys` Volt page (route `settings/passkeys`, behind `password.confirm`) lists, adds and removes
 the user's own passkeys; the login page shows `x-passkey-verify`; `GET .well-known/passkey-endpoints` serves
-the discovery document. `User` implements `PasskeyUser`.
+the discovery document. `User` implements `PasskeyUser`. Livewire actions go through `/livewire/update`,
+where that route middleware does not apply, so the page's delete actions re-check the password confirmation.
 
 - `AutoLoginForTrustedRequests` still signs the owner in on a LAN request, so on the LAN the login page is
   skipped. A request with `CF-Ray`/`CF-Connecting-IP` is never auto-logged-in and sees the login page, which
