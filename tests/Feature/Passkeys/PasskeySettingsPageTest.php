@@ -81,6 +81,12 @@ function passkeyIdsInState(Testable $component): array
     return array_map(fn (array $row): int => (int) $row['id'], passkeyRowsInState($component));
 }
 
+/** Unix time of a confirmation that is one second past the configured timeout. */
+function expiredPasswordConfirmation(): int
+{
+    return time() - (int) config('auth.password_timeout', 10800) - 1;
+}
+
 describe('the page', function (): void {
     it('shows the Passkeys heading and the empty state to a user without passkeys', function (): void {
         settingsPasskeysPageAs(User::factory()->create())
@@ -183,6 +189,11 @@ describe('the component state', function (): void {
 });
 
 describe('deleting through the confirmation modal', function (): void {
+    beforeEach(function (): void {
+        /** @var TestCase $this */
+        $this->withSession(passwordConfirmed());
+    });
+
     it('deletes the user\'s own passkey and keeps the others', function (): void {
         /** @var TestCase $this */
         $user = User::factory()->create();
@@ -273,5 +284,138 @@ describe('deleting through the confirmation modal', function (): void {
         callTolerantly(Volt::test('settings.passkeys'), 'confirmDelete', $foreign);
 
         expect(DB::table('passkeys')->count())->toBe(2);
+    });
+});
+
+/*
+ * Intent: Livewire actions run through /livewire/update, where the password.confirm route middleware
+ * does not apply, so confirmDelete and deletePasskey re-check the confirmation themselves. Missing or
+ * older than config('auth.password_timeout') -> nothing opens or deletes, the component redirects to
+ * password.confirm and session url.intended is settings.passkeys. A fresh confirmation (including
+ * exactly at the timeout boundary minus a second) keeps working. Assumption beyond the Contract: the
+ * boundary value is "just inside the timeout" (one second of margin) so the check is not time-flaky.
+ */
+describe('the password confirmation re-check on Livewire actions', function (): void {
+    it('refuses confirmDelete once the confirmation has expired', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user);
+
+        $this->withSession(['auth.password_confirmed_at' => expiredPasswordConfirmation()]);
+
+        Volt::test('settings.passkeys')
+            ->call('confirmDelete', $mine)
+            ->assertRedirect(route('password.confirm'))
+            ->assertSet('showDeleteModal', false)
+            ->assertSet('deletingPasskeyId', null)
+            ->assertSet('deletingPasskeyName', '');
+
+        $this->assertDatabaseHas('passkeys', ['id' => $mine]);
+    });
+
+    it('refuses confirmDelete when no confirmation is in the session', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user);
+
+        session()->forget('auth.password_confirmed_at');
+
+        Volt::test('settings.passkeys')
+            ->call('confirmDelete', $mine)
+            ->assertRedirect(route('password.confirm'))
+            ->assertSet('showDeleteModal', false)
+            ->assertSet('deletingPasskeyId', null);
+
+        $this->assertDatabaseHas('passkeys', ['id' => $mine]);
+    });
+
+    it('remembers the settings page as the intended url when it redirects', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user);
+
+        $this->withSession(['auth.password_confirmed_at' => expiredPasswordConfirmation()]);
+
+        Volt::test('settings.passkeys')->call('confirmDelete', $mine);
+
+        expect(session('url.intended'))->toBe(route('settings.passkeys'));
+    });
+
+    it('refuses deletePasskey when the confirmation expires after the modal was opened', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user, ['name' => 'Work laptop']);
+        $kept = insertPasskey($user, ['name' => 'Phone']);
+
+        $this->withSession(passwordConfirmed());
+
+        $component = Volt::test('settings.passkeys')
+            ->call('confirmDelete', $mine)
+            ->assertSet('deletingPasskeyId', $mine)
+            ->assertSet('showDeleteModal', true);
+
+        session()->put('auth.password_confirmed_at', expiredPasswordConfirmation());
+
+        $component->call('deletePasskey')->assertRedirect(route('password.confirm'));
+
+        $this->assertDatabaseHas('passkeys', ['id' => $mine]);
+        $this->assertDatabaseHas('passkeys', ['id' => $kept]);
+        expect(session('url.intended'))->toBe(route('settings.passkeys'));
+    });
+
+    it('refuses deletePasskey when the confirmation is removed after the modal was opened', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user);
+
+        $this->withSession(passwordConfirmed());
+
+        $component = Volt::test('settings.passkeys')->call('confirmDelete', $mine);
+
+        session()->forget('auth.password_confirmed_at');
+
+        $component->call('deletePasskey')->assertRedirect(route('password.confirm'));
+
+        $this->assertDatabaseHas('passkeys', ['id' => $mine]);
+    });
+
+    it('still works with a confirmation just inside the timeout', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $mine = insertPasskey($user);
+
+        $this->withSession(['auth.password_confirmed_at' => time() - (int) config('auth.password_timeout', 10800) + 5]);
+
+        Volt::test('settings.passkeys')
+            ->call('confirmDelete', $mine)
+            ->assertNoRedirect()
+            ->assertSet('deletingPasskeyId', $mine)
+            ->assertSet('showDeleteModal', true)
+            ->call('deletePasskey')
+            ->assertNoRedirect()
+            ->assertSet('deletingPasskeyId', null);
+
+        $this->assertDatabaseMissing('passkeys', ['id' => $mine]);
+    });
+
+    it('does not redirect loadPasskeys or closeDeleteModal after the confirmation expired', function (): void {
+        /** @var TestCase $this */
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        insertPasskey($user);
+
+        $this->withSession(['auth.password_confirmed_at' => expiredPasswordConfirmation()]);
+
+        Volt::test('settings.passkeys')
+            ->call('loadPasskeys')
+            ->assertNoRedirect()
+            ->call('closeDeleteModal')
+            ->assertNoRedirect();
     });
 });
